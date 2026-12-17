@@ -1,0 +1,406 @@
+<!-- PART 1 START -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Happy Birthday Emaan</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#06101f;font-family:system-ui,sans-serif;color:#fff;touch-action:manipulation}
+canvas{display:block;width:100%;height:100%}
+#msg{position:fixed;left:12px;right:70px;top:calc(14px + env(safe-area-inset-top));margin:0;font-weight:700;text-shadow:0 2px 6px #000}
+button{position:fixed;border:0;border-radius:50%;cursor:pointer;box-shadow:0 6px 18px #0009,inset 0 -5px 8px #0004}
+button:active{transform:scale(.9)}
+#act{width:88px;height:88px;right:20px;bottom:calc(24px + env(safe-area-inset-bottom));font-size:44px;background:radial-gradient(circle at 35% 30%,#fff3b0,#f5a400)}
+#mute{width:44px;height:44px;right:12px;top:calc(8px + env(safe-area-inset-top));font-size:20px;background:#ffffff30}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<p id="msg"></p>
+<button id="mute" aria-label="Sound">🔊</button>
+<button id="act" aria-label="Action"></button>
+<script>
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const act = document.getElementById('act'), msg = document.getElementById('msg'), mute = document.getElementById('mute');
+let W, H, F, HZ, crowd = [];
+const rnd = a => a[Math.random()*a.length|0];
+
+function oval(c, x, y, rx, ry, col){ c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fill(); }
+function limb(c, col, w, pts){
+  c.strokeStyle = col; c.lineWidth = w; c.lineCap = c.lineJoin = 'round';
+  c.beginPath(); pts.forEach((p,i) => i ? c.lineTo(p[0],p[1]) : c.moveTo(p[0],p[1])); c.stroke();
+}
+
+// Darshak sprites (2 frames) aur 3D seats
+const seats = [];
+function makeCrowd(){
+  crowd = [];
+  for (let i = 0; i < 12; i++) {
+    const skin = rnd(['#f2c9a0','#d9a066','#b57a4a','#8d5a36']), shirt = rnd(['#a8434f','#3d678f','#c2a24c','#4f8266','#d5d3d0','#6d5a8c','#b5714a']), hair = rnd(['#140d09','#2e1b0e','#4a3022','#777']);
+    crowd.push([0,1].map(f => {
+      const o = document.createElement('canvas'); o.width = 48; o.height = 72;
+      const c = o.getContext('2d');
+      if (i < 5) { const y = f ? 6 : 16; limb(c, skin, 5, [[14,42],[6,y]]); limb(c, skin, 5, [[34,42],[42,y]]); }
+      oval(c, 24, 56, 15, 20, shirt); oval(c, 24, 27, 10, 12, skin); oval(c, 24, 19, 11, 7, hair);
+      oval(c, 20, 27, 1.5, 1.5, '#222'); oval(c, 28, 27, 1.5, 1.5, '#222');
+      limb(c, '#6b2c22', 1.5, [[21,33],[27,33]]);
+      return o;
+    }));
+  }
+  for (let t = 6; t >= 0; t--) for (let a = -2; a <= 2; a += .036)
+    seats.push({a, t, R:24+t*1.7, y:.8+t*1.5, who:Math.random()*12|0});
+}
+function stadium(frameNo){
+  for (let t = 6; t >= 0; t--) {
+    const R = 24+t*1.7, y = .8+t*1.5, at = (a,h) => [R*Math.sin(a), h, 12+R*Math.cos(a)];
+    for (let a = -2; a < 2; a += .2) poly(t%2 ? '#39435a' : '#2f384d', [at(a,y+.6), at(a+.21,y+.6), at(a+.21,y-1), at(a,y-1)]);
+    seats.forEach(q => {
+      if (q.t !== t) return;
+      const [X,Y,k] = P(...at(q.a, q.y));
+      if (X > -40 && X < W+40) g.drawImage(crowd[q.who][frameNo], X-k*.6, Y-k*1.1, k*1.2, k*1.8);
+    });
+    poly('#8b929e', [at(-2,y-.55), ...Array.from({length:21}, (_,i) => at(-2+i*.2, y-.4)), ...Array.from({length:21}, (_,i) => at(2-i*.2, y-.6))]);
+  }
+  [-1.1,-.4,.4,1.1].forEach(a => {
+    const x = 36*Math.sin(a), z = 12+36*Math.cos(a), [X,Y,k] = P(x,17,z), base = P(x,0,z);
+    limb(g, '#7d8797', k*.35, [[base[0],base[1]],[X,Y]]);
+    const glow = g.createRadialGradient(X,Y,2,X,Y,k*5);
+    glow.addColorStop(0,'#fffbe8'); glow.addColorStop(.25,'#fff0c055'); glow.addColorStop(1,'#fff0');
+    oval(g, X, Y, k*5, k*5, glow);
+    for (let i = -2; i <= 2; i++) oval(g, X+i*k*.5, Y, k*.2, k*.2, '#fff');
+  });
+}
+
+function resize(){
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W*d; cv.height = H*d; g.setTransform(d,0,0,d,0,0);
+  F = Math.min(W*1.7, H*1.1); HZ = H*.4;
+}
+
+let tilt = 0;
+let yaw = 0;
+let shake = 0;
+const P = (x,y,z) => {
+  const c = Math.cos(yaw), n = Math.sin(yaw), rx = x*c - (z-12)*n, rz = Math.max(x*n + (z-12)*c + 12, 2);
+  return [W/2 + shake + (rx-.3)*F/rz, HZ + tilt + (3.3-y)*F/rz, F/rz];
+};
+function poly(col, pts){
+  g.fillStyle = col; g.beginPath();
+  pts.forEach((p,i) => { const q = P(...p); i ? g.lineTo(q[0],q[1]) : g.moveTo(q[0],q[1]); });
+  g.fill();
+}
+
+/* ===== PART 1 END ===== */
+/* ===== PART 2 START ===== */
+// Player: z = doori, pose = haathon ki position
+function player(x, z, o){
+  const [sx, sy, s] = P(x, 0, z), skin = '#efc4a2', shade = '#d4a080', hair = '#100c0e';
+  oval(g, sx, sy, s*.55, s*.12, '#0005');
+  g.save(); g.translate(sx, sy - ((o.jump||0) - (o.kneel ? .4 : 0))*s); g.scale(s, s);
+  const step = o.run ? Math.sin(o.run)*.22 : 0;
+  const silk = g.createLinearGradient(-.25,-2.05,.25,-1.65);
+  silk.addColorStop(0,'#0b0809'); silk.addColorStop(.35,'#45343b'); silk.addColorStop(.5,'#151013'); silk.addColorStop(.75,'#2f2228'); silk.addColorStop(1,'#0b0809');
+  const locks = list => list.forEach(([a,b,rx,ry]) => oval(g, a, b, rx, ry, o.girl ? silk : hair));
+  const shine = () => [-.11,-.05,.02,.09].forEach((x,i) => {
+    g.strokeStyle = i%2 ? '#b9969c66' : '#8d6f7655'; g.lineWidth = .008; g.beginPath();
+    g.moveTo(x*.4,-2.04); g.quadraticCurveTo(x*1.9,-1.93,x*1.7,o.front ? -1.9 : -1.8); g.stroke();
+  });
+  // Chhote kaale silky baal (bob)
+  const backHair = () => {
+    const hg = g.createLinearGradient(0,-2.05,0,-1.62);
+    [[0,'#0b0809'],[.3,'#4b3a42'],[.45,'#171013'],[1,'#0b0809']].forEach(q => hg.addColorStop(...q));
+    g.fillStyle = hg; g.beginPath(); g.moveTo(0,-2.06);
+    g.bezierCurveTo(.25,-2.05,.19,-1.82,.22,-1.68); g.quadraticCurveTo(.25,-1.62,.28,-1.66);
+    g.quadraticCurveTo(.2,-1.57,.1,-1.63); g.lineTo(-.1,-1.63); g.quadraticCurveTo(-.2,-1.57,-.28,-1.66);
+    g.quadraticCurveTo(-.25,-1.62,-.22,-1.68); g.bezierCurveTo(-.19,-1.82,-.25,-2.05,0,-2.06); g.fill();
+  };
+  if (!o.headOnly) [-1,1].forEach(k => {
+    const hip = [k*.12,-.92];
+    let knee = [k*.17,-.5+k*step*.4], foot = [k*.2,-.07+Math.min(0,k*step)];
+    if (o.sit) { knee = [k*.36,-.82]; foot = [k*.34,-.38]; }
+    if (o.kneel) { knee = [k*.22,-.5]; foot = [k*.55,-.45]; }
+    if (o.girl) {
+      limb(g, shade, .14, [knee, foot]); limb(g, skin, .1, [knee, foot]);
+      limb(g, '#7c1f26', .2, [hip, knee]);
+      for (let i = 1; i < 6; i++) { g.fillStyle = '#e6dcd8'; g.fillRect(hip[0]+(knee[0]-hip[0])*i/6+(i%2?.01:-.055), hip[1]+(knee[1]-hip[1])*i/6, .045, .04); }
+    } else limb(g, '#3d4352', .2, [hip, knee, foot]);
+    oval(g, foot[0]+k*.02, foot[1]+.03, o.girl ? .09 : .13, o.girl ? .045 : .07, o.girl ? skin : '#17191e');
+  });
+  if (o.girl && o.front && !o.headOnly) backHair();
+  const gr = g.createLinearGradient(-.35,0,.35,0);
+  gr.addColorStop(0, o.dark); gr.addColorStop(.4, o.shirt); gr.addColorStop(.6, o.shirt); gr.addColorStop(1, o.dark);
+  const w = o.girl ? .29 : .35;
+  g.fillStyle = gr; if (!o.headOnly) { g.beginPath(); g.moveTo(-w,-1.56); g.quadraticCurveTo(0,-1.68,w,-1.56);
+  g.quadraticCurveTo(.17,-1.2,.23,-.88); g.lineTo(-.23,-.88); g.quadraticCurveTo(-.17,-1.2,-w,-1.56); g.fill(); }
+  if (!o.headOnly) limb(g, shade, .12, [[0,-1.6],[0,-1.72]]);
+  if (!o.girl) [-.165,.165].forEach(e => oval(g, e, -1.83, .035, .05, shade));
+  const face = g.createRadialGradient(-.05,-1.88,.02,0,-1.83,.22);
+  face.addColorStop(0, '#fad9bd'); face.addColorStop(1, shade);
+  oval(g, 0, -1.83, .16, .19, o.front ? face : o.girl ? '#120d0f' : skin);
+  if (o.front && o.girl) {
+    g.fillStyle = face; g.beginPath(); g.moveTo(-.145,-1.9); // patli thodi wala chehra
+    g.bezierCurveTo(-.14,-2.04,.14,-2.04,.145,-1.9); g.bezierCurveTo(.14,-1.76,.07,-1.66,0,-1.65); g.bezierCurveTo(-.07,-1.66,-.14,-1.76,-.145,-1.9); g.fill();
+    [-1,1].forEach(k => {
+      const e = k*.062;
+      oval(g, e, -1.838, .038, .027, '#fff'); oval(g, e, -1.836, .024, .026, '#4f6079'); oval(g, e, -1.836, .011, .012, '#100808'); oval(g, e+.008, -1.846, .007, .007, '#fff');
+      limb(g, '#140c0c', .012, [[e-k*.036,-1.842],[e,-1.868],[e+k*.036,-1.853],[e+k*.052,-1.87]]); // eyeliner aur palkein
+      limb(g, '#2a1a18', .008, [[e-k*.035,-1.9],[e+k*.008,-1.918],[e+k*.045,-1.902]]);
+    });
+    limb(g, shade, .01, [[-.008,-1.79],[.01,-1.787]]);
+    oval(g, 0, -1.735, .036, .013, '#c24a62'); oval(g, 0, -1.72, .03, .014, '#d8667a');
+  } else if (o.front) {
+    [-.062,.062].forEach(e => {
+      oval(g, e, -1.84, .032, .022, '#fff'); oval(g, e, -1.84, .018, .02, '#3a2318'); oval(g, e+.006, -1.846, .005, .005, '#fff');
+      limb(g, '#24140c', .014, [[e-.035,-1.885],[e,-1.897],[e+.035,-1.887]]);
+    });
+    limb(g, shade, .016, [[0,-1.83],[-.012,-1.785],[.012,-1.782]]);
+    limb(g, '#b4555a', .024, [[-.052,-1.733],[0,-1.712],[.052,-1.733]]);
+  }
+  if (o.girl && o.front) {
+    locks([[-.05,-1.985,.14,.075],[.09,-1.97,.09,.07]]);
+    [-1,1].forEach(k => limb(g, silk, .07, [[k*.13,-1.96],[k*.17,-1.82],[k*.17,-1.71],[k*.22,-1.66]]));
+    [[-.1,-1.93,-.07,-1.875],[-.03,-1.97,-.015,-1.895],[.04,-1.97,.07,-1.89],[.1,-1.94,.125,-1.87]].forEach(([a,b,c,d]) => limb(g, '#110c0e', .032, [[a*.6,-2.0],[a,b],[c,d]]));
+  }
+  else if (o.girl) backHair();
+  else locks([[0,-1.98,.175,.085],[-.06,-2.02,.11,.07]]);
+  if (o.girl && o.front) { oval(g, -.095, -1.78, .032, .017, '#e8807a44'); oval(g, .095, -1.78, .032, .017, '#e8807a44'); }
+  if (o.girl) shine();
+  if (o.headOnly) return g.restore();
+  const arm = (k, hand) => {
+    const sh = [k*(w-.02),-1.52], el = [(sh[0]+hand[0])/2 + k*.09, (sh[1]+hand[1])/2 + .05];
+    const mid = [(sh[0]+el[0])/2, (sh[1]+el[1])/2];
+    limb(g, shade, .11, [sh, el, hand]); limb(g, skin, .08, [sh, el, hand]);
+    if (!o.girl) limb(g, o.shirt, .15, [sh, mid]);
+    oval(g, hand[0], hand[1], .065, .07, skin);
+  };
+  arm(-1, o.l); arm(1, o.r);
+  if (o.front || !o.girl) { g.save(); g.font = '700 .13px Georgia, serif'; g.textAlign = 'center'; g.globalAlpha = .78; g.fillStyle = '#e9dfd6';
+  [...o.name].forEach((ch,i,all) => { const u = i-(all.length-1)/2; g.fillText(ch, u*.085, -1.38 - u*u*.004); });
+  g.globalAlpha = .3; limb(g, o.dark, .018, [[-.2,-1.45],[-.05,-1.39],[.02,-1.33]]); limb(g, o.dark, .014, [[.21,-1.47],[.1,-1.4]]);
+  g.restore(); }
+  if (o.bat !== undefined) {
+    g.translate(o.r[0], o.r[1]); g.rotate(o.bat);
+    limb(g, '#222', .06, [[0,-.1],[0,.2]]);
+    limb(g, '#a9773f', .17, [[0,.28],[0,.9]]); limb(g, '#e6c088', .11, [[-.02,.28],[-.02,.9]]);
+  }
+  g.restore();
+}
+
+/* ===== PART 2 END ===== */
+/* ===== PART 3 START ===== */
+// Side view batter: sw = swing (0..1), lift = backlift
+function sideBatter(x, z, sw, lift){
+  const [sx, sy, s] = P(x, 0, z), skin = '#e9bd9c', shade = '#c99472', hair = '#100c0e';
+  oval(g, sx+s*.1, sy, s*.65, s*.11, '#0006');
+  g.save(); g.translate(sx, sy); g.scale(s, s);
+  const leg = (hip, knee, foot, col) => {
+    limb(g, col, .12, [knee, foot]); limb(g, '#6e1c23', .2, [hip, knee]);
+    for (let i = 1; i < 5; i++) { g.fillStyle = '#ddd3cf'; g.fillRect(hip[0]+(knee[0]-hip[0])*i/5-.02, hip[1]+(knee[1]-hip[1])*i/5, .045, .04); }
+    limb(g, col, .09, [foot, [foot[0]+.14, foot[1]+.01]]);
+  };
+  const hx = -.04+sw*.34, hy = -1.14-sw*.36, sh = [.08+sw*.04,-1.48];
+  const arm = (from, col) => { const el = [(from[0]+hx)/2-.05, (from[1]+hy)/2+.14]; limb(g, col, .09, [from, el, [hx,hy]]); };
+  leg([-.12,-.9], [-.2,-.5], [-.34,-.07], shade);
+  arm([sh[0]+.07, sh[1]+.02], shade);
+  leg([0,-.9], [.22+sw*.08,-.52], [.22+sw*.14,-.07], skin);
+  const gr = g.createLinearGradient(-.2,0,.25,0); gr.addColorStop(0,'#42101a'); gr.addColorStop(.6,'#7d232b'); gr.addColorStop(1,'#96323a');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(-.19,-.86); g.quadraticCurveTo(-.14,-1.2,-.13,-1.48); g.quadraticCurveTo(.04,-1.66,.18,-1.52);
+  g.quadraticCurveTo(.24,-1.34,.13,-1.2); g.lineTo(.12,-.86); g.fill();
+  limb(g, skin, .1, [[.06,-1.58],[.09,-1.72]]);
+  g.fillStyle = skin; g.beginPath(); g.moveTo(.02,-1.99); g.quadraticCurveTo(.23,-1.99,.235,-1.86); g.lineTo(.285,-1.79); g.lineTo(.235,-1.77);
+  g.quadraticCurveTo(.25,-1.73,.22,-1.72); g.quadraticCurveTo(.21,-1.65,.14,-1.66); g.quadraticCurveTo(0,-1.68,-.02,-1.8); g.fill();
+  oval(g, .17,-1.835, .028,.022, '#fff'); oval(g, .18,-1.835, .016,.02, '#3f5070');
+  limb(g, hair, .012, [[.13,-1.855],[.18,-1.865],[.215,-1.848]]); limb(g, hair, .01, [[.13,-1.9],[.215,-1.905]]);
+  limb(g, '#c24a62', .022, [[.19,-1.722],[.228,-1.728]]); oval(g, .12,-1.77, .03,.016, '#e8807a55');
+  g.fillStyle = hair; g.beginPath(); g.moveTo(.235,-1.91); g.bezierCurveTo(.2,-2.1,-.2,-2.1,-.17,-1.82);
+  g.quadraticCurveTo(-.16,-1.68,-.24,-1.64); g.quadraticCurveTo(-.08,-1.58,.03,-1.66); g.quadraticCurveTo(.1,-1.78,.07,-1.89); g.quadraticCurveTo(.15,-1.95,.235,-1.91); g.fill();
+  limb(g, '#6b5560', .012, [[-.08,-1.99],[.04,-2.03],[.15,-1.98]]);
+  g.save(); g.translate(hx, hy); g.rotate(.45+lift*1.5-sw*(2.9+lift*1.5));
+  limb(g, '#1d1d1f', .06, [[0,-.08],[0,.22]]); limb(g, '#9c6c37', .15, [[0,.3],[0,.88]]); limb(g, '#e6c088', .09, [[-.02,.3],[-.02,.88]]);
+  g.restore();
+  arm(sh, skin); oval(g, hx, hy, .07,.075, skin); oval(g, hx+.02, hy+.07, .065,.065, shade);
+  g.restore();
+}
+
+// Bheed ka shor aur phone vibration
+function roar(){
+  if (!ac) return;
+  const n = ac.sampleRate*2.5, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random()*2-1)*Math.sin(Math.PI*i/n);
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain();
+  src.buffer = b; f.type = 'bandpass'; f.frequency.value = 800; f.Q.value = .6; v.gain.value = .12;
+  src.connect(f); f.connect(v); v.connect(out); src.start();
+}
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+
+// Ghaas ke tinke
+const tufts = Array.from({length:700}, () => [Math.random()*30-15, 4+Math.random()*30]);
+
+/* ===== PART 3 END ===== */
+/* ===== PART 4 START ===== */
+let ac, out, muted = false;
+function unlock(){
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (!A) return;
+  if (!ac) { ac = new A(); out = ac.createGain(); out.gain.value = muted ? 0 : 1; out.connect(ac.destination); }
+  if (ac.state === 'suspended') ac.resume();
+}
+function tone(f, when, dur, vol){
+  if (!ac) return;
+  const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + when;
+  o.frequency.value = f;
+  v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(vol, t+.05);
+  v.gain.exponentialRampToValueAtTime(.001, t+dur);
+  o.connect(v); v.connect(out); o.start(t); o.stop(t+dur);
+}
+function song(){
+  const G=392,A=440,B=494,C=523,D=587,E=659,f=698,h=784;
+  let t = .2;
+  [[G,.75],[G,.25],[A,1],[G,1],[C,1],[B,2],[G,.75],[G,.25],[A,1],[G,1],[D,1],[C,2],
+   [G,.75],[G,.25],[h,1],[E,1],[C,1],[B,1],[A,2],[f,.75],[f,.25],[E,1],[C,1],[D,1],[C,2.5]]
+  .forEach(([n,d]) => { tone(n, t, d*.5+.5, .09); tone(n/2, t, d*.5+.4, .035); t += d*.5; });
+}
+
+let state, t = 0, swing, parts = [], last = 0, boom = 0;
+const BALL = '<span style="display:inline-block;width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff7a6b,#8f0d0d);border:2px dashed #fff8"></span>';
+function set(s, text, icon){
+  state = s; t = 0; msg.textContent = text;
+  if (icon !== undefined) { act.innerHTML = icon; act.style.display = icon ? '' : 'none'; }
+}
+function reset(text){ swing = false; parts = []; tilt = 0; set('idle', text || 'Gend dabao aur match shuru karo', BALL); }
+act.onclick = () => {
+  unlock();
+  if (state === 'wait') return set('run', 'Suraj daud kar aa raha hai', '');
+  if (state === 'near') return set('lift', 'Upar uthao!', '');
+  if (state === 'up') return set('slide', 'Victory run!', '');
+  if (state === 'idle') set('bowl', 'Taiyaar ho jao, Emaan!', '🏏');
+  else if (state === 'bowl') { swing = true; act.style.display = 'none'; }
+  else { if (ac) { ac.close(); ac = null; } reset(); }
+};
+mute.onclick = () => { muted = !muted; if (out) out.gain.value = muted ? 0 : 1; mute.textContent = muted ? '🔇' : '🔊'; };
+
+function firework(){
+  const x = W*(.1+Math.random()*.8), y = H*(.1+Math.random()*.25), col = `hsl(${Math.random()*360},100%,65%)`;
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random()*7, v = 30+Math.random()*130;
+    parts.push({x, y, vx:Math.cos(a)*v, vy:Math.sin(a)*v, life:1.5, col});
+  }
+}
+
+/* ===== PART 4 END ===== */
+/* ===== PART 5 START ===== */
+function frame(now){
+  const dt = Math.min((now-last)/1000 || 0, .05); last = now; t += dt * (state === 'six' && t < .7 ? .35 : 1);
+  if (state === 'bowl' && t > 2.4) {
+    if (swing) { set('six', 'Six! Kya shot mara Emaan ne', ''); tone(160, 0, .12, .3); tone(1250, 0, .07, .2); roar(); buzz([90,40,60]); }
+    else reset('Miss ho gayi, ek baar aur!');
+  }
+  if (state === 'six' && t > 2.6) set('wait', 'Six! Ab Suraj ko bulao', '🏃');
+  if (state === 'run' && t > 2.2) set('near', 'Emaan ko kandhe par bithao', '🙌');
+  if (state === 'lift' && t > 1.2) set('up', 'Ab run aur slide!', '💨');
+  if (state === 'slide' && t > 3.6) { set('party', '', '↻'); song(); }
+  const party = state === 'party' || state === 'wish', happy = !['idle','bowl'].includes(state);
+  const swingCam = state === 'slide' ? Math.sin(Math.min(t/3.6,1)*Math.PI)*.35 : party ? Math.sin(t*.35)*.14 : 0;
+  shake = state === 'six' && t < .5 ? (Math.random()-.5)*14*(1-t*2) : 0;
+  yaw += (swingCam - yaw) * Math.min(1, dt*5);
+  tilt += ((state === 'six' ? H*.12*Math.min(t,1) : 0) - tilt) * Math.min(1, dt*4);
+
+  const sky = g.createLinearGradient(0,0,0,HZ+tilt);
+  sky.addColorStop(0,'#3d4654'); sky.addColorStop(1,'#a39c97');
+  g.fillStyle = sky; g.fillRect(0,0,W,H);
+  for (let i = 0; i < 14; i++) oval(g, (i*137+now*.004)%(W+200)-100, H*.04+(i*53%90), 90, 16, '#d8d3cf14');
+  g.fillStyle = '#44573a'; g.fillRect(0, HZ+tilt, W, H);
+  stadium(happy ? (now/250|0)%2 : 0);
+  for (let z = 48; z > 4; z -= 4)
+    poly(z%8 ? '#52663f' : '#485b39', [[-30,0,z],[30,0,z],[30,0,z-2],[-30,0,z-2]]);
+  poly('#a89376', [[-1.7,0,27],[1.7,0,27],[1.7,0,5],[-1.7,0,5]]);
+  tufts.forEach(([x,z],i) => { if (Math.abs(x) > 1.8 || z > 28) { const [X,Y,k] = P(x,0,z); if (X > 0 && X < W) limb(g, i%2 ? '#6d8350aa' : '#33452aaa', Math.max(1,k*.012), [[X,Y],[X+k*.02,Y-k*.08]]); } });
+  [[-.5,11,.5],[.4,13,-.3],[-.2,19,.4],[.7,9,.2]].forEach(([x,z,d]) => { const a = P(x,0,z), b = P(x+d*.4,0,z+1.2); limb(g, '#8a7254', 1, [[a[0],a[1]],[b[0],b[1]]]); });
+  [9.3,23].forEach(z => poly('#fff', [[-1.7,0,z],[1.7,0,z],[1.7,0,z-.12],[-1.7,0,z-.12]]));
+  [25,8.6].forEach(z => [-.22,0,.22].forEach(x => limb(g, '#f3e3bd', .05*F/z, [P(x,0,z),P(x,.85,z)])));
+
+  if (party) {
+    const u = Math.min(W, 520), y = H*.17;
+    g.save(); g.textAlign = 'center'; g.fillStyle = '#fbf3ea'; g.shadowColor = '#0009'; g.shadowBlur = 14;
+    g.globalAlpha = Math.min(t/1.5, 1);
+    g.font = `italic ${u*.085}px Georgia, serif`; g.fillText('Happy Birthday', W/2, y);
+    g.font = `${u*.15}px Georgia, serif`; g.fillText('Emaan', W/2, y+u*.16);
+    g.fillRect(W/2-u*.09, y+u*.2, u*.18, 1);
+    g.restore();
+  }
+
+  const sunG = g.createRadialGradient(W*.75,HZ*.45+tilt,4,W*.75,HZ*.45+tilt,W*.8);
+  sunG.addColorStop(0,'#ffd9a055'); sunG.addColorStop(1,'#ffd9a000'); g.fillStyle = sunG; g.fillRect(0,0,W,H);
+  const vg = g.createRadialGradient(W/2,H/2,Math.min(W,H)*.4,W/2,H/2,Math.max(W,H)*.75);
+  vg.addColorStop(0,'#0000'); vg.addColorStop(1,'#0008'); g.fillStyle = vg; g.fillRect(0,0,W,H);
+  const bk = state === 'bowl' ? Math.min(t/2.4, 1) : 0;
+  const run = Math.min(bk/.6, 1), spin = bk > .4 ? Math.min((bk-.4)/.25, 1)*6.28 : 0;
+  // Suraj aur Emaan ki position
+  const ease = k => { k = Math.max(0, Math.min(k, 1)); return k*k*(3-2*k); };
+  const playing = ['idle','bowl','six','wait'].includes(state);
+  const carried = ['up','slide','party','wish'].includes(state), lifting = state === 'lift';
+  let sx = .5, sz = state === 'idle' || state === 'bowl' ? 27-run*4 : 23, ex = -.75, ez = 9, kneel = false, running = state === 'bowl' && run < 1;
+  if (state === 'run') { const k = ease(t/2.2); sx = .5-.55*k; sz = 23-13.8*k; running = k < 1; }
+  if (state === 'near') { sx = -.05; sz = 9.2; }
+  if (lifting) { const k = ease(t/1.2); sx = -.05-.7*k; sz = 9.2-.2*k; }
+  if (state === 'up') { sx = ex = -.75; sz = 9; }
+  if (state === 'slide' || party) {
+    const a = ease(t/1.2), k = party ? 1 : Math.max(0, Math.min((t-1.2)/2.4, 1)), b = 1-(1-k)*(1-k);
+    sx = -.75+.45*a+.6*b; sz = 9+1.5*a+6.5*b; ex = sx; ez = sz;
+    kneel = party || t > 1.2; running = !party && t < 1.2;
+    if (kneel) { // ghaas par slide ke nishaan aur dhool
+      [-.3,.3].forEach(d => poly('#d8c39a66', [[-.3+d*.3,0,10.5],[sx+d-.06,0,sz],[sx+d+.06,0,sz]]));
+      if (!party && k < .9) for (let i = 0; i < 4; i++) { const [dx,dy,z] = P(sx+(Math.random()-.5)*.8, .05, sz-.2); parts.push({x:dx, y:dy, vx:(Math.random()-.5)*z*3, vy:-Math.random()*z*1.5, life:.7, col:'#d9c7a8'}); }
+    }
+  }
+  const drawSuraj = headOnly => player(sx, sz, {
+    headOnly: headOnly === true,
+    name:'SURAJ', front: state !== 'slide', shirt:'#26282e', dark:'#0b0c0f', run: running ? t*14 : 0, kneel,
+    l: carried || lifting ? [-.36,-1.3] : [-.45,-.95],
+    r: carried || lifting ? [.36,-1.3] : spin && playing ? [.31+Math.sin(spin)*.6,-1.52+Math.cos(spin)*.6] : [.45,-.95]
+  });
+  const sw = swing && bk > .84 ? Math.min((bk-.84)/.16, 1) : state === 'six' ? 1 : 0;
+  const cheer = !playing;
+  const lift = carried ? .75 : lifting ? .75*ease(t/1.2) : 0;
+  if (lifting) { const k = ease(t/1.2); ex = -.75; ez = 9-.01*k; }
+  const drawEmaan = () => player(ex, ez, {
+    name:'EMAAN', girl:true, front: cheer && state !== 'slide', shirt:'#7d232b', dark:'#4a1218', sit: carried || (lifting && t > .6),
+    jump: lift - (kneel ? .4 : 0),
+    l: cheer ? [-.6,-1.95] : [.3+sw*.1,-1.08-sw*.6],
+    r: cheer ? [.6,-1.95] : [.36+sw*.2,-1.02-sw*.68],
+    bat: carried || lifting ? Math.PI+.35 : cheer ? Math.PI+.25 : -.05-sw*2.4
+  });
+  if (!cheer) { drawSuraj(); sideBatter(ex, ez, sw, state === 'bowl' ? Math.min(bk*1.5,1) : 0); }
+  else if (sz > ez) { drawSuraj(); drawEmaan(); } else if (carried || lifting) { drawSuraj(); drawEmaan(); if ((carried || t > .6) && state !== 'slide') drawSuraj(true); } else { drawEmaan(); drawSuraj(); }
+
+  if (state === 'bowl' && bk > .55) {
+    const k = (bk-.55)/.45, z = 23-14*k;
+    const y = k < .7 ? 2.1*(1-(k/.7)**2)+.08 : .08+(k-.7)*2.4;
+    const [bx,by,s] = P(.4-.5*k, y, z), sh = P(.4-.5*k, 0, z);
+    oval(g, sh[0], sh[1], s*.09, s*.03, '#0007');
+    oval(g, bx, by, s*.09, s*.09, '#b3121c');
+  }
+  if (state === 'six') {
+    const k = t/2.6, bx = W*(.4+.25*k), by = H*(.62-.55*Math.sin(k*1.9)), r = 14*(1-k)+3;
+    for (let i = 6; i >= 0; i--) oval(g, bx-i*r*.5, by+i*r*.8, r*(1-i/9), r*(1-i/9), i ? '#ffb45a33' : '#c4141f');
+    g.fillStyle = '#ffd166'; g.textAlign = 'center';
+    g.font = `900 ${Math.min(W*.3,150)}px system-ui`; g.fillText('SIX!', W/2, H*.3);
+  }
+  if (party && (boom -= dt) < 0) { firework(); boom = .55; }
+  parts = parts.filter(p => (p.life -= dt) > 0);
+  parts.forEach(p => {
+    p.vy += 70*dt; p.x += p.vx*dt; p.y += p.vy*dt;
+    g.globalAlpha = Math.min(p.life,1); limb(g, p.col, 2.5, [[p.x,p.y],[p.x-p.vx*.04,p.y-p.vy*.04]]);
+  });
+  g.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', resize);
+resize(); makeCrowd(); reset(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+
+<!-- PART 5 END -->
